@@ -13,14 +13,18 @@ class SurveyQuestion(models.Model):
         selection_add=[
             ("binary", "Binary"),
             ("multi_binary", "Multiple: Binary"),
-        ]
+        ],
+        ondelete={
+            "binary": "cascade",
+            "multi_binary": "cascade",
+        },
     )
     allowed_filemimetypes = fields.Char(
         help="File mime types separated by commas (E.g: image/png,image/jpeg). "
         "Leave empty to allow any value.",
     )
     max_filesize = fields.Integer(
-        default="52428800",
+        default=50 * 1024 * 1024,
         help="Indicate maximum file size in bytes (Default 50MB). Leave empty "
         "to allow any value.",
     )
@@ -70,10 +74,18 @@ class SurveyQuestion(models.Model):
         if not isinstance(answers, list | tuple):
             answers = [answers]
         answers = [answer for answer in answers if answer]
+        if any(not isinstance(answer, dict) for answer in answers):
+            errors[self.id] = self.env._("This is not a file")
+            return errors
         if self.question_type == "binary" and len(answers) > 1:
             errors[self.id] = self.env._("Only one file can be uploaded per question.")
             return errors
         if not answers:
+            # Core only enforces the mandatory check when respondents cannot go
+            # back; here it is also enforced when they can, because a file is
+            # not sent again by the form once it is stored: the page would be
+            # accepted without an answer and returning to it would not add one.
+            # A question whose attempt already holds files is not missing.
             if self.constr_mandatory and not self._has_stored_binary_answer():
                 errors[self.id] = self._get_binary_mandatory_error()
             return errors
@@ -90,7 +102,9 @@ class SurveyQuestion(models.Model):
                     return errors
                 continue
             filemimetype = guess_mimetype(content)
-            answer.update({"size": len(content), "type": filemimetype})
+            if not answer.get("filename"):
+                errors[self.id] = self.env._("This is not a file")
+                return errors
             if allowed_mimetypes and filemimetype not in allowed_mimetypes:
                 errors[self.id] = self.env._(
                     "Only files with %(mimetypes)s mime types are allowed.",

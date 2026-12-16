@@ -6,15 +6,6 @@ from odoo import api, fields, models
 from odoo.tools.mimetypes import guess_mimetype
 from odoo.tools.misc import limited_field_access_token
 
-VALID_MIMETYPES = [
-    "image/jpeg",
-    "image/png",
-    "image/gif",
-    "image/bmp",
-    "image/svg+xml",
-    "image/x-icon",
-]
-
 
 class SurveyUserInputLineBinary(models.Model):
     _name = "survey.user_input.line_binary"
@@ -58,13 +49,18 @@ class SurveyUserInputLineBinary(models.Model):
     @api.depends("value_binary")
     def _compute_binary_data(self):
         for input_line in self:
-            input_line.value_binary_type = guess_mimetype(
-                base64.b64decode(input_line.value_binary)
+            content = base64.b64decode(input_line.value_binary)
+            filemimetype = guess_mimetype(content)
+            input_line.value_binary_type = filemimetype
+            input_line.value_binary_size = len(content)
+            input_line.is_binary_image = filemimetype in (
+                "image/jpeg",
+                "image/png",
+                "image/gif",
+                "image/bmp",
+                "image/svg+xml",
+                "image/x-icon",
             )
-            input_line.value_binary_size = (len(input_line.value_binary) * 3) / 4 - str(
-                input_line.value_binary
-            ).count("=", -2)
-            input_line.is_binary_image = input_line.value_binary_type in VALID_MIMETYPES
 
     @api.depends("value_binary")
     def _compute_value_binary_access_token(self):

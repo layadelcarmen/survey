@@ -115,7 +115,17 @@ class TestSurvey(common.SurveyCase):
             {self.question_binary.id: "This is not a file"},
         )
         self.assertEqual(
+            self.question_binary.validate_question("This is not a file"),
+            {self.question_binary.id: "This is not a file"},
+        )
+        self.assertEqual(
             self.question_binary.validate_question({"data": self.image_base64}),
+            {self.question_binary.id: "This is not a file"},
+        )
+        self.assertEqual(
+            self.question_binary.validate_question(
+                {"data": self.image_base64, "filename": "photo.png"}
+            ),
             {
                 self.question_binary.id: (
                     "Only files with application/pdf mime types are allowed."
@@ -124,7 +134,9 @@ class TestSurvey(common.SurveyCase):
         )
         self.question_binary.allowed_filemimetypes = "image/png"
         self.assertEqual(
-            self.question_binary.validate_question({"data": self.image_base64}),
+            self.question_binary.validate_question(
+                {"data": self.image_base64, "filename": "photo.png"}
+            ),
             {self.question_binary.id: f"The file cannot exceed {1 / 1024}MB in size."},
         )
 
@@ -132,7 +144,9 @@ class TestSurvey(common.SurveyCase):
         self.question_binary.max_filesize = 2097152  # Increse to 2.0MB
         self.question_binary.allowed_filemimetypes = "image/png"
         self.assertEqual(
-            self.question_binary.validate_question({"data": self.image_base64}),
+            self.question_binary.validate_question(
+                {"data": self.image_base64, "filename": "photo.png"}
+            ),
             {},
         )
         self.user_input1._save_lines(
@@ -152,10 +166,10 @@ class TestSurvey(common.SurveyCase):
         self.assertEqual(
             self.question_multi_binary.validate_question(
                 [
-                    {"data": self.image_base64},
-                    {"data": self.image_base64},
-                    {"data": self.image_base64},
-                    {"data": self.image_base64},
+                    {"data": self.image_base64, "filename": "a.png"},
+                    {"data": self.image_base64, "filename": "b.png"},
+                    {"data": self.image_base64, "filename": "c.png"},
+                    {"data": self.image_base64, "filename": "d.png"},
                 ]
             ),
             {},
@@ -274,8 +288,6 @@ class TestSurvey(common.SurveyCase):
             )
 
     def test_10_compute_display_name(self):
-        # covers: _compute_display_name for binary (shows filename),
-        # multi_binary (shows file count), and non-binary (uses super display_name)
         q_char = self.env["survey.question"].create(
             {
                 "title": "Char Question Display",
@@ -287,7 +299,6 @@ class TestSurvey(common.SurveyCase):
         char_line = self.user_input1.user_input_line_ids.filtered(
             lambda r: r.question_id == q_char
         )
-        # Non-binary line: both ifs in _compute_display_name short-circuit to False
         self.assertTrue(char_line.display_name)
 
         q_bin = self.env["survey.question"].create(
@@ -318,11 +329,9 @@ class TestSurvey(common.SurveyCase):
         multi_line = self.user_input1.user_input_line_ids.filtered(
             lambda r: r.question_id == self.question_multi_binary
         )
-        self.assertIn("2", multi_line.display_name)
+        self.assertEqual(multi_line.display_name, "2 File(s)")
 
     def test_11_save_lines_binary_empty_answer(self):
-        # covers: if not answer: answer = [False] branch in _save_lines
-        # and: if answer_type in (...) and answer: False in _get_line_answer_values
         q_bin = self.env["survey.question"].create(
             {
                 "title": "Empty Binary Question",
@@ -353,6 +362,8 @@ class TestSurvey(common.SurveyCase):
         )
 
     def test_12_save_lines_replaces_previous_files(self):
+        attachments = self.env["ir.attachment"].with_context(skip_res_field_check=True)
+        attachment_domain = [("res_model", "=", "survey.user_input.line_binary")]
         self.user_input1._save_lines(
             question=self.question_multi_binary,
             answer=[
@@ -360,15 +371,22 @@ class TestSurvey(common.SurveyCase):
                 {"data": self.image_base64, "filename": "b.png"},
             ],
         )
+        line = self.user_input1.user_input_line_ids.filtered(
+            lambda r: r.question_id == self.question_multi_binary
+        )
+        self.assertEqual(attachments.search_count(attachment_domain), 2)
         self.user_input1._save_lines(
             question=self.question_multi_binary,
             answer=[{"data": self.image_base64, "filename": "c.png"}],
         )
-        line = self.user_input1.user_input_line_ids.filtered(
+        new_line = self.user_input1.user_input_line_ids.filtered(
             lambda r: r.question_id == self.question_multi_binary
         )
-        self.assertEqual(len(line), 1)
-        self.assertEqual(line.answer_binary_ids.mapped("filename"), ["c.png"])
+        self.assertEqual(new_line, line)
+        self.assertEqual(len(new_line), 1)
+        self.assertEqual(new_line.answer_binary_ids.mapped("filename"), ["c.png"])
+        # the replaced files are deleted with their attachments, not orphaned
+        self.assertEqual(attachments.search_count(attachment_domain), 1)
 
     def test_13_save_lines_replaces_previous_single_file(self):
         question_binary = self._create_binary_question()

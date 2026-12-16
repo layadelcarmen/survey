@@ -28,7 +28,7 @@
                             t-attf-src="/web/image?model=#{answer_binary._name}&amp;id=#{answer_binary.id}&amp;field=value_binary&amp;access_token=#{answer_binary.value_binary_access_token}"
                         />
                     </t>
-                    <t t-elif="answer_binary.value_binary">
+                    <t t-else="">
                         <p>
                             <a
                                 t-attf-href="/web/content?model=#{answer_binary._name}&amp;id=#{answer_binary.id}&amp;field=value_binary&amp;filename_field=filename&amp;download=true&amp;access_token=#{answer_binary.value_binary_access_token}"
@@ -38,14 +38,6 @@
                             </a>
                         </p>
                     </t>
-                    <t t-else="">
-                        <input
-                            type="file"
-                            t-att-name="question.id"
-                            t-att-data-question-type="question.question_type"
-                            t-att-value="answer_binary[0].value_binary if answer_lines else None"
-                        />
-                    </t>
                 </t>
             </t>
             <t t-else="">
@@ -53,6 +45,7 @@
                     type="file"
                     t-att-name="question.id"
                     t-att-data-question-type="question.question_type"
+                    t-att-data-max-filesize="question.max_filesize or None"
                     t-att-multiple="question.question_type == 'multi_binary' and 'multiple' or False"
                 />
             </t>
